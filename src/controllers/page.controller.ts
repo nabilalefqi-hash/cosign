@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Db } from "../runtime";
 import { UserModel } from "../models/user.model";
 import { WorkModel } from "../models/work.model";
@@ -33,7 +33,9 @@ export function normalizeCategory(raw: string | undefined | null): string | unde
 export function pageController(db: Db) {
   const app = new Hono<AppEnv>();
 
-  app.get("/", async (c) => {
+  // Explore list. `/works` is the English list URL promised by the rename
+  // (legacy `/karya` redirects here), so both paths render the same page.
+  const explore = async (c: Context<AppEnv>) => {
     const work = new WorkModel(db.driver);
     const category = normalizeCategory(c.req.query("category"));
     const q = c.req.query("q")?.trim() || undefined;
@@ -54,7 +56,10 @@ export function pageController(db: Db) {
       sort,
       meta,
     });
-  });
+  };
+
+  app.get("/", explore);
+  app.get("/works", explore);
 
   app.get("/profile/:username", async (c) => {
     const users = new UserModel(db.driver);

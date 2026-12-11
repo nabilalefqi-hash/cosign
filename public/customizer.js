@@ -83,55 +83,6 @@
         });
         if (!loaded) continue;
 
-<<<<<<< HEAD
-      // Saved-layout works: draw each positioned image from its stored transform.
-      if (compose.getAttribute("data-layout") === "1") {
-        for (const el of Array.from(compose.querySelectorAll("img"))) {
-          const img = await load(el);
-          if (!img) continue;
-          const x = parseFloat(el.dataset.x) || 0;
-          const y = parseFloat(el.dataset.y) || 0;
-          const w = parseFloat(el.dataset.w) || 0;
-          const h = parseFloat(el.dataset.h) || 0;
-          const a = ((parseFloat(el.dataset.angle) || 0) * Math.PI) / 180;
-          ctx.save();
-          ctx.translate(x * W, y * H);
-          ctx.rotate(a);
-          ctx.drawImage(img, (-w * W) / 2, (-h * H) / 2, w * W, h * H);
-          ctx.restore();
-        }
-        const link = document.createElement("a");
-        link.download = "cosign-composition.png";
-        link.href = canvas.toDataURL("image/png");
-        link.click();
-        return;
-      }
-
-      const [bg, body, head] = await Promise.all([
-        load(layers.background),
-        load(layers.body),
-        load(layers.head),
-      ]);
-
-      // background: object-cover over the whole canvas
-      if (bg && !layers.background.classList.contains("hidden")) {
-        const scale = Math.max(W / bg.width, H / bg.height);
-        const dw = bg.width * scale;
-        const dh = bg.height * scale;
-        ctx.drawImage(bg, (W - dw) / 2, (H - dh) / 2, dw, dh);
-      }
-      // body: 60% width, centered, bottom aligned
-      if (body && !layers.body.classList.contains("hidden")) {
-        const dw = W * 0.6;
-        const dh = dw * (body.height / body.width);
-        ctx.drawImage(body, (W - dw) / 2, H - dh, dw, dh);
-      }
-      // head: 40% width, centered, top offset (matches top-4 on the preview)
-      if (head && !layers.head.classList.contains("hidden")) {
-        const dw = W * 0.4;
-        const dh = dw * (head.height / head.width);
-        ctx.drawImage(head, (W - dw) / 2, W * (16 / 448), dw, dh);
-=======
         // The server already computed the exact box; reuse it instead of
         // re-deriving the anchor math in JS.
         ctx.drawImage(
@@ -141,7 +92,6 @@
           img.offsetWidth * scale,
           img.offsetHeight * scale
         );
->>>>>>> origin/master
       }
 
       const link = document.createElement("a");
