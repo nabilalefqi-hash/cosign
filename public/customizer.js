@@ -1,66 +1,89 @@
-// CoSign customizer — swap parts & toggle layers (vanilla JS)
+// CoSign customizer — slot-based composition (anchor layout), vanilla JS.
+//
+// The server renders one <img data-layer="<slotKey>"> per slot, already
+// positioned by its anchor (left/top/width/height in %). This script therefore
+// does not know any slot names: it just swaps the image, toggles visibility and
+// re-exports exactly what the DOM shows.
 (function () {
   const compose = document.getElementById("compose");
   if (!compose) return;
 
-  const layers = {
-    head: compose.querySelector('[data-layer="head"]'),
-    body: compose.querySelector('[data-layer="body"]'),
-    background: compose.querySelector('[data-layer="background"]'),
-  };
+  /** Slot key of an element (new data-slot, legacy data-category). */
+  const slotOf = (el) => el.getAttribute("data-slot") || el.getAttribute("data-category");
 
-  // Pick a part for a category → swap the layer image
+  const layerFor = (slot) => compose.querySelector(`[data-layer="${slot}"]`);
+
+  // --- pick a variant → swap the layer image ---
   document.querySelectorAll(".part-thumb").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const kat = btn.getAttribute("data-kategori");
+      const slot = slotOf(btn);
       const src = btn.getAttribute("data-src");
-      const layer = layers[kat];
+      const layer = slot && layerFor(slot);
       if (!layer || !src) return;
+
       layer.src = src;
+      // Each variant has its own position/size — apply it, otherwise the swap
+      // would draw this variant in the previous variant's box.
+      for (const prop of ["left", "top", "width", "height"]) {
+        const value = btn.getAttribute(`data-${prop}`);
+        if (value) layer.style[prop] = value;
+      }
       layer.classList.remove("hidden");
-      document.querySelectorAll(`.part-thumb[data-kategori="${kat}"]`).forEach((b) => {
-        b.classList.toggle("ring-2", b === btn);
-        b.classList.toggle("ring-indigo-500", b === btn);
-      });
-      // ensure toggle reflects visibility
-      const cb = document.querySelector(`.layer-toggle[data-kategori="${kat}"]`);
-      if (cb) cb.checked = true;
+      document
+        .querySelectorAll(`.part-thumb[data-slot="${slot}"], .part-thumb[data-category="${slot}"]`)
+        .forEach((other) => {
+          const active = other === btn;
+          other.classList.toggle("ring-2", active);
+          other.classList.toggle("ring-indigo-500", active);
+        });
+
+      const toggle = document.querySelector(
+        `.layer-toggle[data-slot="${slot}"], .layer-toggle[data-category="${slot}"]`
+      );
+      if (toggle) toggle.checked = true;
     });
   });
 
-  // Toggle layer visibility
+  // --- show/hide one layer ---
   document.querySelectorAll(".layer-toggle").forEach((cb) => {
     cb.addEventListener("change", () => {
-      const kat = cb.getAttribute("data-kategori");
-      const layer = layers[kat];
+      const layer = layerFor(slotOf(cb));
       if (!layer) return;
       layer.classList.toggle("hidden", !cb.checked);
     });
   });
 
-  // Export the current composition as a PNG (client-side canvas)
+  // --- export the composition as PNG (client-side canvas) ---
   const exportBtn = document.getElementById("export-png");
   if (exportBtn) {
     exportBtn.addEventListener("click", async () => {
-      const W = 900;
-      const H = 1200;
+      const canvasW = Number(compose.getAttribute("data-canvas-w")) || 900;
+      const canvasH = Number(compose.getAttribute("data-canvas-h")) || 1200;
+      const rect = compose.getBoundingClientRect();
+      // Render at the authoring resolution, never above 2× the preview.
+      const scale = (canvasW / (rect.width || canvasW)) | 0 || 1;
+
       const canvas = document.createElement("canvas");
-      canvas.width = W;
-      canvas.height = H;
+      canvas.width = canvasW;
+      canvas.height = canvasH;
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#f1f5f9";
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, canvasW, canvasH);
 
-      const load = (img) =>
-        new Promise((resolve) => {
-          const src = img && img.getAttribute("src");
-          if (!src) return resolve(null);
-          const i = new Image();
-          i.onload = () => resolve(i);
-          i.onerror = () => resolve(null);
-          i.src = src;
+      // Paint in DOM order = z-index order.
+      for (const img of compose.querySelectorAll("[data-layer]")) {
+        if (img.classList.contains("hidden") || !img.getAttribute("src")) continue;
+        if (!img.offsetWidth || !img.offsetHeight) continue;
+
+        const loaded = await new Promise((resolve) => {
+          const probe = new Image();
+          probe.onload = () => resolve(probe);
+          probe.onerror = () => resolve(null);
+          probe.src = img.getAttribute("src");
         });
+        if (!loaded) continue;
 
+<<<<<<< HEAD
       // Saved-layout works: draw each positioned image from its stored transform.
       if (compose.getAttribute("data-layout") === "1") {
         for (const el of Array.from(compose.querySelectorAll("img"))) {
@@ -108,12 +131,23 @@
         const dw = W * 0.4;
         const dh = dw * (head.height / head.width);
         ctx.drawImage(head, (W - dw) / 2, W * (16 / 448), dw, dh);
+=======
+        // The server already computed the exact box; reuse it instead of
+        // re-deriving the anchor math in JS.
+        ctx.drawImage(
+          loaded,
+          img.offsetLeft * scale,
+          img.offsetTop * scale,
+          img.offsetWidth * scale,
+          img.offsetHeight * scale
+        );
+>>>>>>> origin/master
       }
 
-      const a = document.createElement("a");
-      a.download = "cosign-composition.png";
-      a.href = canvas.toDataURL("image/png");
-      a.click();
+      const link = document.createElement("a");
+      link.download = "cosign-composition.png";
+      link.href = canvas.toDataURL("image/png");
+      link.click();
     });
   }
 })();

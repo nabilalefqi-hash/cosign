@@ -1,8 +1,21 @@
-node_modules/
-data/
-uploads/
-.env
+# Runtime data (folder di root — jangan pakai pola "data/" yang juga
+# menelan src/data/)
+/data/
+/uploads/
+/demo-assets/
 *.db
-*.db-wal
 *.db-shm
+*.db-wal
+
+# Rahasia & konfigurasi lokal
+.env
+.dev.vars
+
+node_modules/
 public/style.css
+
+# Cloudflare Workers / D1
+.wrangler/
+.wrangler-dry/
+# Template dikompilasi untuk Worker — dibangun oleh `bun run views:build`
+src/views.generated.ts

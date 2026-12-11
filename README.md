@@ -1,6 +1,6 @@
 # CoSign
 
-> Platform portofolio anak Creative Media (CM) — share karya, explore karya
+> Platform portofolio anak **Creative Media (CM)** — share work, explore work
 > teman, dan bangun identitas angkatan. Terinspirasi dari
 > [blush.design](https://blush.design/).
 
@@ -10,232 +10,231 @@
 
 ---
 
-## Latar Belakang
+## Fitur
 
-Anak Creative Media butuh tempat untuk memamerkan karya dan membangun identitas
-angkatan. CoSign menjawabnya dengan cara ala **blush.design**: setiap karya bisa
-disusun dari **bagian-bagian gambar** (head, body, background) yang di-upload
-dan bisa digabung/di-custom menjadi satu komposisi — lalu di-explore dan
-di-like oleh teman.
+- **Work multi-layer** — work disusun dari slot layer (`head`, `body`,
+  `background`); tiap slot bisa menyimpan banyak varian. Customizer publik:
+  ganti varian per slot + toggle visibilitas layer.
+- **Dua mode render** — `canvas` (part PNG dengan posisi/ukuran tersimpan) dan
+  `vector` (satu file SVG per layer, digabung jadi satu dokumen, bisa diunduh).
+- **Work 3D** — upload asset `glb|gltf|obj|fbx|stl|usdz` + viewer 3D interactive.
+- **Sosial** — like, komentar, follow antar user, feed personal, profile publik.
+- **Studio** — dashboard, works, settings (bio & avatar).
+- **Panel admin** — moderasi work (takedown + alasan) dan akun (suspend),
+  audit log, role `member` / `admin` / `superadmin`.
 
-## Arsitektur
+## Stack
 
-Server-rendered MVC (gaya Laravel): Hono controller mengembalikan **view Eta**
-(HTML), semua submit via **form POST** + redirect (PRG). Tidak ada JSON API
-terpisah. Gambar part disimpan di `uploads/` dan di-serve statis.
+**Bun** · **Hono** · **Eta** (template) · **SQLite / D1** · **Tailwind CSS v4** ·
+vanilla JS + **HTMX**
 
-```mermaid
-flowchart LR
-    Browser["Browser<br/>form POST · Tailwind + vanilla JS"]
-    Web["Hono Web Routes<br/>/ · /studio/* · /karya/:id"]
-    Ctrl["Controllers<br/>auth · page · karya"]
-    Model["Models<br/>user · session · karya"]
-    View["Eta Views<br/>views/ · layouts + partials"]
-    DB[("SQLite<br/>data/app.db")]
-    UP[("uploads/*.png")]
+Arsitektur: server-rendered MVC gaya Laravel (routes → controller → model →
+view Eta). Semua mutasi lewat **form POST + redirect (PRG)** — tidak ada JSON
+API. UI web berbahasa Inggris.
 
-    Browser -->|POST form| Web
-    Web --> Ctrl
-    Ctrl --> Model
-    Model --> DB
-    Ctrl --> View
-    View --> Browser
-    Browser --> UP
-```
+Dua runtime, satu basis kode:
 
-**Keamanan terpasang:** cookie session `httpOnly` + `sameSite=Lax`, password
-di-hash argon2 (`Bun.password`), `hono/csrf` (origin) di semua request,
-escape default Eta (`<%=`), validasi upload (hanya gambar, maks 20MB).
-
----
-
-## Struktur Repository (MVC)
-
-```
-cosign/
-├── src/
-│   ├── index.ts                # entry: server Bun (port 3000, hot reload)
-│   ├── app.ts                  # build Hono app + middleware global + static
-│   ├── db.ts                   # koneksi DB (sqlite | supabase) + migrasi
-│   ├── view.ts                 # setup Eta + helper view()/redirect()/flash
-│   ├── composition.ts          # helper parts per kategori + like count
-│   ├── uploads.ts              # validasi & simpan gambar upload (part/avatar)
-│   ├── models/                 # MODEL — akses data / query SQL
-│   │   ├── user.model.ts       #   users: register, verifyPassword, profil/avatar
-│   │   ├── session.model.ts    #   sessions: create/find/delete session cookie
-│   │   ├── karya.model.ts      #   karya + karya_parts + likes
-│   │   └── comment.model.ts    #   comments: komentar per karya
-│   ├── controllers/            # CONTROLLER — form POST → model → view/redirect
-│   │   ├── auth.controller.ts  #   /studio/login, /studio/register, /studio/logout
-│   │   ├── settings.controller.ts # /studio/settings — profil, bio, avatar, akun
-│   │   ├── page.controller.ts  #   GET / (explore), GET /profil/:username
-│   │   └── karya.controller.ts #   admin CRUD + parts, publik detail/customizer + like + komentar
-│   ├── middleware/
-│   │   ├── auth.middleware.ts  # session helpers + requireAuth + guest
-│   │   └── locals.middleware.ts # inject user login + flash ke context
-│   └── routes/
-│       └── web.ts              # router web: pasang controller + injectLocals
-├── views/                      # VIEW — template Eta (Blade/EJS-like)
-│   ├── layouts/                #   layout admin & homepage
-│   ├── partials/               #   navbar, error list, kartu karya ter-layer
-│   ├── studio/                 #   tampilan studio (auth + kelola karya/parts)
-│   └── homepage/               #   tampilan depan (explore, customizer, profil)
-├── public/                     # aset statis (style.css Tailwind, customizer.js)
-├── uploads/                    # gambar part hasil upload (di-gitignore)
-├── supabase/migrations/        # skema SQL versi Supabase (opsional)
-├── test/                       # unit test (`bun test`, SQLite in-memory)
-└── .github/                    # template issue/PR + CI
-```
-
----
+| | Server (Bun/Docker) | Cloudflare Workers |
+|---|---|---|
+| DB | SQLite (`bun:sqlite`) | **D1** |
+| Media upload | disk `uploads/` | **R2** |
+| Password | argon2id | PBKDF2 (Web Crypto) |
+| Entry | `src/index.ts` | `src/worker.ts` |
 
 ## Quickstart
 
 ```bash
 bun install
-bun run dev        # terminal 1: server di http://localhost:3000 (hot reload)
-bun run dev:css    # terminal 2: compile Tailwind (watch)
+cp .env.example .env      # default sqlite
+bun run dev               # → http://localhost:3000
+bun run dev:css           # terminal kedua: watch Tailwind
 ```
 
-Build CSS produksi: `bun run build:css` — hasilnya `public/style.css`.
+## Perintah
 
----
+| Perintah | Fungsi |
+|---|---|
+| `bun run dev` | server dengan hot reload |
+| `bun run dev:css` | compile Tailwind (watch) |
+| `bun run build:css` | build CSS produksi → `public/style.css` |
+| `bun run start` | jalankan server tanpa hot reload |
+| `bun test` | semua unit test (SQLite in-memory) |
+| `bun run typecheck` | `tsc --noEmit` |
+| `bun run db:backup [tujuan]` | snapshot SQLite (aman saat server hidup) |
+| `bun run admin:grant <username>` | jadikan `admin` |
+| `bun run superadmin:grant <username>` | jadikan `superadmin` |
+| `bun run admin:revoke <username>` | kembalikan ke `member` |
+| `bun run seed:vector [username] [--fill]` | tulis sampel vector ke `demo-assets/` (opsional buat work demo) |
+| `bun run seed:anchor <username>` | padanan raster (`canvas`) dari sampel yang sama |
+| `bun run vendor:htmx` | salin `htmx.min.js` ke `public/vendor/` |
+| `bun run views:build` | kompilasi template untuk Worker → `src/views.generated.ts` |
+| `bun run worker:dev` | `wrangler dev` (D1 + R2 lokal, port 8787) |
+| `bun run worker:deploy` | build CSS + kompilasi template + `wrangler deploy` |
+| `bun run d1:migrate:local` / `:remote` | terapkan migrasi ke D1 lokal / produksi |
+| `bun run d1:migration:build` | regenerate `migrations/d1/0001_init.sql` dari skema |
 
-## Rute
+Akun admin **tidak bisa** dibuat dari UI — daftar user dulu, lalu jalankan
+perintah CLI di atas. `superadmin` hanya bisa diubah lewat CLI.
 
-| Method | Path | View / Aksi | Auth |
-|--------|------|-------------|------|
-| GET | `/` | `homepage/index` — explore (filter kategori) | - |
-| GET | `/health` | health check | - |
-| GET | `/karya/:id` | `homepage/karya` — detail + customizer + komentar | - |
-| POST | `/karya/:id/like` | toggle like | ✓ |
-| POST | `/karya/:id/comments` | tambah komentar | ✓ |
-| POST | `/karya/:id/comments/:cid/delete` | hapus komentar (penulis / pemilik karya) | ✓ |
-| GET | `/profil/:username` | `homepage/profil` — profil publik | - |
-| GET | `/studio/login` | `studio/auth/login` | guest |
-| POST | `/studio/login` | login → `/studio` | guest |
-| GET | `/studio/register` | `studio/auth/register` | guest |
-| POST | `/studio/register` | buat user → `/studio` | guest |
-| POST | `/studio/logout` | logout → `/` | ✓ |
-| GET | `/studio/settings` | `studio/settings` — profil, halaman publik & akun | ✓ |
-| GET | `/studio/profil` | 301 → `/studio/settings` (path lama) | — |
-| POST | `/studio/settings` | update full name & bio | ✓ |
-| POST | `/studio/settings/avatar` | upload / ganti avatar | ✓ |
-| POST | `/studio/settings/avatar/delete` | hapus avatar | ✓ |
-| GET | `/studio` | `studio/dashboard` — sapaan + statistik + karya belum lengkap | ✓ |
-| GET | `/studio/karya` | 301 → `/studio/publications` (path lama) | — |
-| GET | `/studio/publications` | `studio/publications` — semua karya + form buat | ✓ |
-| POST | `/studio/publications` | buat karya (judul, deskripsi, kategori, tipe) | ✓ |
-| GET | `/studio/karya/:id` | `studio/karya/show` — kelola parts (2D) | ✓ (owner) |
-| POST | `/studio/karya/:id/parts` | upload part gambar (head/body/background) | ✓ (owner) |
-| POST | `/studio/karya/:id/parts/:pid/delete` | hapus part | ✓ (owner) |
-| GET | `/studio/karya/:id/3d` | `studio/karya/show3d` — kelola asset 3D | ✓ (owner) |
-| POST | `/studio/karya/:id/3d` | upload asset 3D (GLB/GLTF/OBJ/FBX/STL/USDZ) | ✓ (owner) |
-| POST | `/studio/karya/:id/3d/:aid/delete` | hapus asset 3D | ✓ (owner) |
-| POST | `/studio/karya/:id/delete` | hapus karya + semua file part/asset | ✓ (owner) |
-| GET | `/admin` | `admin/dashboard` — ringkasan moderasi | ✓ (admin) |
-| GET | `/admin/works` | `admin/works/index` — semua karya + filter status | ✓ (admin) |
-| GET | `/admin/works/:id` | `admin/works/show` — preview + panel moderasi | ✓ (admin) |
-| POST | `/admin/works/:id/takedown` | sembunyikan karya + alasan (soft delete) | ✓ (admin) |
-| POST | `/admin/works/:id/restore` | tampilkan lagi | ✓ (admin) |
-| GET | `/admin/users` | `admin/users/index` — semua akun + filter status | ✓ (admin) |
-| GET | `/admin/users/:id` | `admin/users/show` — detail akun + aksi | ✓ (admin) |
-| POST | `/admin/users/:id/suspend` | nonaktifkan akun + alasan (sesi dihapus) | ✓ (admin) |
-| POST | `/admin/users/:id/reactivate` | aktifkan lagi | ✓ (admin) |
-| POST | `/admin/users/:id/role` | ubah role member ⇄ admin | ✓ (admin) |
-| GET | `/admin/log` | `admin/log` — audit trail aksi admin | ✓ (admin) |
+## Environment
 
-Semua mutasi via form POST (PRG). Karya punya `tipe` **2d** (part gambar) atau
-**3d** (asset 3D). Upload gambar (part & avatar) divalidasi: hanya
-`image/jpeg|png|gif|webp`, maksimal **20MB**. Upload asset 3D divalidasi lewat
-ekstensi `glb|gltf|obj|fbx|stl|usdz`, maksimal **50MB**. Semua file disimpan sebagai
-`uploads/<uuid>.<ext>`. Kategori part: `head`, `body`, `background`.
-Kategori karya: `design`, `illustration`, `photography`, `motion`, `other`.
-Komentar maks 1000 karakter; hanya penulis komentar atau pemilik karya yang
-bisa menghapusnya.
+Salin `.env.example` → `.env` (jangan di-commit).
 
----
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `DB_DRIVER` | `sqlite` | hanya `sqlite`; D1 dikonfigurasi lewat `wrangler.jsonc` |
+| `DB_FILE` | `data/app.db` | path SQLite |
+| `UPLOAD_DIR` | `uploads` | folder media di server (Workers memakai R2) |
+| `NODE_ENV` | `development` | `production` → cache template Eta |
+| `CSRF_ORIGIN` | `http://localhost:3000` | origin yang diizinkan untuk CSRF |
+| `APP_URL` | `http://localhost:3000` | base URL publik (dipakai pesan & redirect) |
+
+> Driver Supabase sudah dihapus. Untuk Cloudflare Workers, variabel diset di
+> `wrangler.jsonc` (`vars`) dan `.dev.vars` (lokal); lihat `docs/DEPLOY.md` §6.
+
+## Struktur
+
+```
+src/
+├── index.ts              # entry server Bun (Docker/systemd)
+├── worker.ts             # entry Cloudflare Workers (D1 + R2 + assets)
+├── app.ts                # Hono app + middleware global (netral platform)
+├── view.ts               # renderer Eta (di-inject per runtime) + flash helper
+├── runtime.ts            # Db (driver) + storage/password active
+├── composition.ts        # komposisi layer (latest parts, like count)
+├── svg.ts, zip.ts, uploads.ts, imagesize.ts, passwords.ts
+├── data/                 # SqlDriver: bun-sqlite.ts, d1.ts, schema.ts, migrate.ts
+├── platform/             # storage disk/R2, password argon2/PBKDF2
+├── models/               # query SQL async: user, session, work, comment, follow, moderation
+├── controllers/          # auth, settings, page, work, admin
+├── middleware/           # auth, admin, locals, rate-limit
+└── routes/web.ts         # semua route web
+views/                    # template Eta (layouts, partials, studio, homepage, admin)
+public/                   # style.css (hasil build), customizer.js, dst. — aset statis
+migrations/d1/            # migrasi D1 (digenerate dari src/data/schema.ts)
+uploads/                  # media di server (gitignored)
+test/                     # unit test
+wrangler.jsonc            # konfigurasi Cloudflare Workers (D1, R2, assets)
+```
+
+Halaman utama: `/` (explore), `/feed`, `/profile/:username`, `/works/:id`,
+`/studio/*` (auth, works, layer builder, settings), `/admin/*`
+(moderasi).
+
+Panduan ekspor layer SVG untuk tim desain ada di
+`/studio/works/vector-guide` — termasuk unduhan 13 file sampel, tanpa
+perlu terminal.
+
+## Aturan data & upload
+
+- Category work: `design`, `illustration`, `photography`, `motion`, `other`.
+- Category part: `head`, `body`, `background`.
+- Batas: gambar **20MB** (`jpeg/png/gif/webp`), SVG **2MB**, asset 3D **50MB**,
+  maks **12 layer**, **20 varian** per layer, komentar **1000** karakter.
+- File disimpan sebagai `uploads/<uuid>.<ext>` — ekstensi dari **MIME**, bukan
+  nama file; hapus work = hapus baris turunannya + semua filenya.
+- Semua list publik dipaginasi (**24** per halaman). Jangan dihapus: D1 menolak
+  query dengan lebih dari 100 parameter, dan daftar tanpa batas langsung
+  melewatinya begitu galeri membesar.
+- Owner check wajib di semua route studio (`/studio/works/:id`), admin dijaga
+  `requireAdmin`.
+
+## Maintainer (CLI)
+
+Seeder sampel vector/raster — **tidak dibutuhkan tim desain**: mereka cukup
+mengunduh 13 file sampel lewat tombol di `/studio/works/vector-guide`.
+
+```bash
+bun run seed:vector                     # 13 file SVG ke demo-assets/vector/
+bun run seed:vector <username> --fill   # sekaligus buat work "Vector Sample"
+bun run seed:anchor <username>          # padanan raster (canvas) dari sampel sama
+```
+
+Sumber tunggal isi sampel adalah `src/vector-sample-pack.ts`, dipakai oleh
+seeder CLI maupun tombol unduh (`src/zip.ts`) — jadi isinya tidak mungkin
+berbeda. `demo-assets/` di-gitignore (berkas referensi, bukan konten produksi).
 
 ## Testing
 
 ```bash
-bun test
+bun test && bun run typecheck
 ```
 
-Unit test pakai `bun test` (folder `test/`). DB test memakai SQLite **in-memory** —
-tidak menyentuh `data/app.db`. Cakupan saat ini:
+DB test memakai SQLite **in-memory** (`test/helpers.ts`) — `data/app.db` tidak
+tersentuh. Cakupan: model (`user`, `session`, `work`, `follow`), migrasi,
+alur web (auth, CRUD work, upload, owner guard, like, komentar, profile,
+filter), panel admin, layer builder/anchor, sanitasi SVG, dan client JS
+(`happy-dom`).
 
-| File | Menguji |
-|---|---|
-| `test/session.model.test.ts` | create/find/delete session |
-| `test/user.model.test.ts` | register, verifyPassword, tanpa bocor hash |
-| `test/karya.model.test.ts` | CRUD karya, parts (add/list/find/delete), toggleLike, likeCount |
-| `test/web.test.ts` | render view, auth flow, buat karya, upload parts (valid/invalid), owner guard, customizer, like, profil, edit profil/avatar, komentar, filter kategori, cleanup file |
+CI (`.github/workflows/ci.yml`) menjalankan `bun install`, `bun run typecheck`,
+`bun test`, dan `bun run build:css` di setiap push/PR ke `master`.
 
-CI otomatis menjalankan `bun test` + `bun run build:css` di setiap push/PR ke
-`master`.
+## Deploy
 
----
+Jalur yang **siap**: Docker Compose dengan SQLite + volume persisten.
 
-## Ganti ke Supabase
+```bash
+cp deploy/env.production.example .env     # isi APP_URL & CSRF_ORIGIN
 
-1. `bun add @supabase/supabase-js`
-2. Apply `supabase/migrations/001_init.sql` di Supabase (SQL Editor / `supabase db push`)
-3. Copy `.env.example` → `.env`, set:
-   ```
-   DB_DRIVER=supabase
-   SUPABASE_URL=...
-   SUPABASE_ANON_KEY=...
-   ```
+docker compose up -d --build
 
-Catatan: route saat ini **sqlite-first**. Saat pindah Supabase, tambahkan branch
-`db.supabase` di tiap controller (pola `if (db.sqlite) { ... } else { ... }`).
+docker compose exec app bun run admin:grant <username>
+```
 
----
+Panduan lengkap (volume, backup/restore, TLS Caddy, systemd, rollback,
+troubleshooting) ada di **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
-## Roadmap
+### Cloudflare Workers (D1 + R2)
 
-- **Customizer lanjutan** — posisi/ukuran part tersimpan per karya.
-- **Supabase driver** — implementasikan branch `db.supabase` di controller.
+```bash
+wrangler login
+wrangler d1 create cosign        # → salin database_id ke wrangler.jsonc
+wrangler r2 bucket create cosign-uploads
+bun run d1:migrate:remote             # apply skema
+bun run worker:deploy                 # build CSS + kompilasi template + deploy
+```
 
-Lihat [issue-issue](https://github.com/ccit-venture/cosign/issues) untuk daftar
-pekerjaan yang sedang/akan dikerjakan.
+Lokal: `cp .dev.vars.example .dev.vars` → `bun run d1:migrate:local` →
+`bun run worker:dev` (http://localhost:8787). Detail, batasan (hash password,
+transaksi D1, rate limit) ada di
+[docs/DEPLOY.md §6](docs/DEPLOY.md#6-cloudflare-workers--d1).
 
----
+### Catatan produksi
+
+- `CSRF_ORIGIN` wajib sama dengan origin publik — kalau tidak, semua form POST 403.
+- `public/style.css` di-gitignore → pipeline deploy **wajib** jalankan `bun run build:css`.
+- `data/` dan `uploads/` harus persisten di server (Workers memakai D1 + R2, jadi tidak perlu volume).
+- Jalankan hanya **satu** instance (SQLite + rate limiter in-memory).
+- URL lama berbahasa Indonesia tetap dilayani **301** ke versi English
+  (`/karya/*` → `/works/*`, `/profil/*` → `/profile/*`, `/admin/log` →
+  `/admin/logs`, `?kategori=` → `?category=`), lihat `src/routes/legacy.ts`.
 
 ## Kontribusi
 
-Project ini **open source** — kontribusi sangat terbuka! Cara paling cepat:
+Project ini **open source** — kontribusi terbuka untuk siapa saja.
 
-1. **Fork** repository
-2. Buat branch fitur: `git checkout -b feat/nama-fitur`
-3. Jalankan test: `bun test`
-4. Buat **Pull Request** dengan mengisi template yang sudah disediakan
+1. **Fork** repository, lalu `git checkout -b feat/name-fitur`
+2. Jalankan `bun test` sebelum push
+3. Buka **Pull Request** dan isi template yang tersedia
 
-Panduan lengkap (fork, sinkron upstream, gaya commit) →
-[CONTRIBUTING.md](CONTRIBUTING.md). Sebelum mengubah kode, baca juga
-[AGENTS.md](AGENTS.md) untuk konvensi struktur & hal yang sering salah.
-
-Komunitas berpegang pada [Kode Etik](CODE_OF_CONDUCT.md). Untuk masalah
-keamanan, jangan buka issue publik — lihat [SECURITY.md](SECURITY.md).
-
----
+- [CONTRIBUTING.md](CONTRIBUTING.md) — fork, sinkron upstream, gaya commit
+- [AGENTS.md](AGENTS.md) — konvensi struktur & hal yang sering salah
+- [Kode Etik](CODE_OF_CONDUCT.md) — Contributor Covenant v2.1
+- [SECURITY.md](SECURITY.md) — laporkan kerentanan, **jangan** buka issue publik
 
 ## Kontributor
 
-| Kontributor | Peran | Kontribusi |
-|-------------|-------|------------|
-| [@perogeremmer](https://github.com/perogeremmer) | Maintainer · backend & API | Inisialisasi proyek, refactor server-rendered MVC, karya multi-part ([#7](https://github.com/ccit-venture/cosign/pull/7)) |
-| [@afaizulh](https://github.com/afaizulh) | Keamanan, performa & fitur karya | [#8](https://github.com/ccit-venture/cosign/pull/8) tutup timing attack login, migrasi media aman, validasi kategori, N+1, rate limit · [#10](https://github.com/ccit-venture/cosign/pull/10) edit karya + pencarian & sort · [#11](https://github.com/ccit-venture/cosign/pull/11) state like per user + export komposisi PNG · [#12](https://github.com/ccit-venture/cosign/pull/12) tipe karya 2D/3D + upload asset 3D · [#13](https://github.com/ccit-venture/cosign/pull/13) edit profil (bio & avatar) + komentar karya |
-| [@nabilalefqi-hash](https://github.com/nabilalefqi-hash) | Hardening & type safety | [#9](https://github.com/ccit-venture/cosign/pull/9) session TTL, body limit upload, validasi username, cache Eta, `bun run typecheck` + CI |
+| Kontributor | Kontribusi |
+|---|---|
+| [@perogeremmer](https://github.com/perogeremmer) | Inisialisasi proyek, refactor MVC server-rendered, work multi-part ([#7](https://github.com/ccit-venture/cosign/pull/7)) |
+| [@afaizulh](https://github.com/afaizulh) | [#8](https://github.com/ccit-venture/cosign/pull/8) hardening login & upload · [#10](https://github.com/ccit-venture/cosign/pull/10) edit + search/sort · [#11](https://github.com/ccit-venture/cosign/pull/11) like state & export PNG · [#12](https://github.com/ccit-venture/cosign/pull/12) work 2D/3D · [#13](https://github.com/ccit-venture/cosign/pull/13) bio & avatar + komentar |
+| [@nabilalefqi-hash](https://github.com/nabilalefqi-hash) | [#9](https://github.com/ccit-venture/cosign/pull/9) session TTL, body limit, validasi username, cache Eta, typecheck + CI |
 
 **Institusi:** CEP CCIT-FTUI
 
----
-
 ## Lisensi
 
-MIT License — bebas digunakan dengan menyertakan atribusi.
+[MIT](LICENSE) — bebas digunakan dengan menyertakan atribusi.
 
 ---
 
