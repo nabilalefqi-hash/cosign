@@ -17,13 +17,12 @@ const EXT_BY_TYPE: Record<string, string> = {
 const IMAGE_TYPES = Object.keys(EXT_BY_TYPE);
 const UPLOAD_PREFIX = "uploads"; // path yang disimpan di DB: uploads/<uuid>.<ext>
 
-/** Validate an uploaded image file. Extension comes from the MIME type, not the filename. */
+/** Validate an uploaded image file. */
 export function saveImage(
   file: File
 ): { ok: true; path: string } | { ok: false; error: string } {
-  const ext = IMAGE_TYPES[file.type];
-  if (!ext) {
-    return { ok: false, error: "Only image files are allowed (JPG, PNG, GIF, WEBP, SVG)." };
+  if (!IMAGE_TYPES.includes(file.type)) {
+    return { ok: false, error: "Only image files are allowed (JPG, PNG, GIF, WEBP)." };
   }
   if (file.size > MAX_IMAGE_SIZE) {
     return { ok: false, error: "Image size limit is 20MB." };
