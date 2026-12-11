@@ -64,6 +64,7 @@ export function migrate(db: Database) {
       deskripsi TEXT,
       kategori TEXT,
       tipe TEXT NOT NULL DEFAULT '2d',   -- '2d' | '3d'
+      layout TEXT,                       -- saved 2D canvas config (JSON)
       status TEXT NOT NULL DEFAULT 'published',  -- 'published' | 'taken_down'
       takedown_reason TEXT,
       takedown_by TEXT,
@@ -145,6 +146,7 @@ export function migrate(db: Database) {
     ["takedown_reason", "ALTER TABLE karya ADD COLUMN takedown_reason TEXT;"],
     ["takedown_by", "ALTER TABLE karya ADD COLUMN takedown_by TEXT;"],
     ["takedown_at", "ALTER TABLE karya ADD COLUMN takedown_at TEXT;"],
+    ["layout", "ALTER TABLE karya ADD COLUMN layout TEXT;"],
   ] as const) {
     if (!karyaStatusCols.some((c) => c.name === name)) db.exec(ddl);
   }

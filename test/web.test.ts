@@ -1413,3 +1413,152 @@ describe("Web — komentar karya", () => {
     expect(n).toBe(0);
   });
 });
+
+describe("Web — 2D layout editor", () => {
+  test("save layout → editor restores it → public page renders it statically", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Free Canvas", deskripsi: "", kategori: "design" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    await uploadPart(app, cookie, karyaId, "body");
+    await uploadPart(app, cookie, karyaId, "head");
+
+    const manageHtml = await (await app.request(`/studio/karya/${karyaId}`, { headers: { cookie } })).text();
+    const partIds = [...manageHtml.matchAll(/\/parts\/([0-9a-f-]+)\/delete/g)].map((m) => m[1]);
+    expect(partIds.length).toBe(2);
+
+    const layout = {
+      v: 1,
+      objects: [
+        { part_id: partIds[0], x: 0.5, y: 0.7, w: 0.8, h: 0.5, angle: 15, visible: true },
+        { part_id: partIds[1], x: 0.3, y: 0.2, w: 0.4, h: 0.3, angle: 0, visible: true },
+      ],
+    };
+    const save = await app.request(`/studio/karya/${karyaId}/layout`, {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ layout: JSON.stringify(layout) }).toString(),
+    });
+    expect(save.status).toBe(302);
+    expect(save.headers.get("location")).toBe(`/studio/karya/${karyaId}`);
+
+    // Editor page: canvas + bootstrap JSON + Fabric
+    const editor = await (await app.request(`/studio/karya/${karyaId}`, { headers: { cookie } })).text();
+    expect(editor).toContain('id="layout-canvas"');
+    expect(editor).toContain("/layout-editor.js");
+    expect(editor).toContain("fabric@6");
+    expect(editor).toContain("layout-data");
+    expect((editor.match(/"part_id"/g) || []).length).toBe(2);
+
+    // Public page: static render, no Fabric, no legacy slot layers
+    const pub = await (await app.request(`/karya/${karyaId}`)).text();
+    expect(pub).toContain('data-layout="1"');
+    expect(pub).toContain("left:50.000%");
+    expect(pub).toContain("rotate(15deg)");
+    expect(pub).not.toContain('data-layer="head"');
+    expect(pub).toContain('id="export-png"');
+    expect(pub).not.toContain("/uploads/uploads/");
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("invalid, oversized and foreign-part layouts are rejected or pruned", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Layout Guards", kategori: "design" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+    await uploadPart(app, cookie, karyaId, "body");
+    const manageHtml = await (await app.request(`/studio/karya/${karyaId}`, { headers: { cookie } })).text();
+    const partId = manageHtml.match(/\/parts\/([0-9a-f-]+)\/delete/)![1];
+
+    const post = (layout: string) =>
+      app.request(`/studio/karya/${karyaId}/layout`, {
+        method: "POST",
+        headers: { cookie, ...formPostHeaders },
+        body: new URLSearchParams({ layout }).toString(),
+      });
+
+    // Malformed JSON → flash error, nothing stored
+    const bad = await post("{not json");
+    expect(bad.status).toBe(302);
+    expect(await (await app.request(`/karya/${karyaId}`)).text()).not.toContain('data-layout="1"');
+
+    // Too big → rejected
+    const huge = JSON.stringify({ objects: [], pad: "x".repeat(70 * 1024) });
+    await post(huge);
+    expect(await (await app.request(`/karya/${karyaId}`)).text()).not.toContain('data-layout="1"');
+
+    // Objects pointing at parts of another karya (or deleted parts) are pruned
+    await post(
+      JSON.stringify({
+        v: 1,
+        objects: [
+          { part_id: partId, x: 0.5, y: 0.5, w: 0.5, h: 0.5, angle: 0, visible: true },
+          { part_id: "not-my-part", x: 0.1, y: 0.1, w: 0.1, h: 0.1, angle: 0, visible: true },
+        ],
+      })
+    );
+    const saved = await (await app.request(`/studio/karya/${karyaId}`, { headers: { cookie } })).text();
+    expect((saved.match(/"part_id"/g) || []).length).toBe(1);
+
+    // Owner guard: another user cannot overwrite this layout
+    const other = await registerUser(app, "intruder", "rahasia123");
+    const forbidden = await app.request(`/studio/karya/${karyaId}/layout`, {
+      method: "POST",
+      headers: { cookie: other, ...formPostHeaders },
+      body: new URLSearchParams({ layout: JSON.stringify({ v: 1, objects: [] }) }).toString(),
+    });
+    expect(forbidden.status).toBe(302);
+    expect(forbidden.headers.get("location")).toBe("/studio/publications");
+    expect(await (await app.request(`/karya/${karyaId}`)).text()).toContain('data-layout="1"');
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+
+  test("SVG parts upload, are stored as .svg and served with a sandboxed CSP", async () => {
+    const app = createTestApp();
+    const cookie = await registerUser(app);
+    const create = await app.request("/studio/publications", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ judul: "Vector Work", kategori: "illustration" }).toString(),
+    });
+    const karyaId = create.headers.get("location")!.split("/").pop()!;
+
+    const svg = new File(
+      ['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'],
+      "asset.svg",
+      { type: "image/svg+xml" }
+    );
+    const up = await uploadPart(app, cookie, karyaId, "background", svg);
+    expect(up.status).toBe(302);
+
+    const manageHtml = await (await app.request(`/studio/karya/${karyaId}`, { headers: { cookie } })).text();
+    const path = manageHtml.match(/\/uploads\/[0-9a-f-]+\.svg/)![0];
+    const file = await app.request(path);
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-type")).toContain("image/svg+xml");
+    expect(file.headers.get("content-security-policy")).toContain("sandbox");
+    expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+
+    await app.request(`/studio/karya/${karyaId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
+  });
+});

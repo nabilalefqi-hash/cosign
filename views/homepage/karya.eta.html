@@ -27,11 +27,25 @@
   </div>
 
   <div class="flex items-center justify-between gap-3 mb-2">
-    <p class="text-xs text-slate-400">Click a part below to swap it into the composition. Toggle layers with the checkboxes.</p>
+    <p class="text-xs text-slate-400">
+      <%= it.layout ? "Saved layout — exact arrangement from the creator." : "Click a part below to swap it into the composition. Toggle layers with the checkboxes." %>
+    </p>
     <button type="button" id="export-png"
       class="shrink-0 border border-slate-300 px-3 py-1.5 rounded-lg text-sm font-semibold hover:bg-slate-100">Download PNG</button>
   </div>
 
+  <% if (it.layout) { %>
+  <!-- Saved layout: static server-side render (no Fabric on the public page) -->
+  <div id="compose" data-layout="1"
+    class="relative w-full aspect-[3/4] bg-slate-100 border border-slate-200 rounded-xl overflow-hidden max-w-md mx-auto">
+    <% it.layout.objects.forEach(function (o) { %>
+      <% if (!o.visible || !it.partSrc[o.part_id]) return; %>
+      <img src="<%= it.partSrc[o.part_id] %>" alt=""
+        data-x="<%= o.x %>" data-y="<%= o.y %>" data-w="<%= o.w %>" data-h="<%= o.h %>" data-angle="<%= o.angle %>"
+        style="position:absolute;left:<%= (o.x * 100).toFixed(3) %>%;top:<%= (o.y * 100).toFixed(3) %>%;width:<%= (o.w * 100).toFixed(3) %>%;height:<%= (o.h * 100).toFixed(3) %>%;transform:translate(-50%,-50%) rotate(<%= o.angle %>deg)" />
+    <% }) %>
+  </div>
+  <% } else { %>
   <div class="grid md:grid-cols-[1fr_320px] gap-6">
     <!-- Composition preview -->
     <div id="compose" class="relative w-full aspect-[3/4] bg-slate-100 border border-slate-200 rounded-xl overflow-hidden max-w-md mx-auto">
@@ -77,6 +91,7 @@
       <% }) %>
     </div>
   </div>
+  <% } %>
 
   <!-- Comments -->
   <section class="mt-10 border-t border-slate-200 pt-6">

@@ -25,6 +25,16 @@ export function createApp(db: Db) {
   app.route("/", web(db));
 
   // --- static files ---
+  // Uploaded SVGs are user content: stop them from running scripts when opened
+  // directly (stored XSS). They still render fine inside <img>.
+  app.use("/uploads/*", async (c, next) => {
+    if (c.req.path.toLowerCase().endsWith(".svg")) {
+      c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      c.header("Content-Disposition", "inline");
+      c.header("X-Content-Type-Options", "nosniff");
+    }
+    await next();
+  });
   app.use(
     "/uploads/*",
     serveStatic({ root: "./", rewriteRequestPath: (p) => p.replace(/^\/uploads/, "uploads") })

@@ -205,6 +205,19 @@ export class KaryaModel {
       .run(data.judul, data.deskripsi, data.kategori, id);
   }
 
+  /** Saved 2D canvas layout (JSON string), or null. */
+  getLayout(id: string): string | null {
+    const row = this.db.query("SELECT layout FROM karya WHERE id = ?").get(id) as {
+      layout: string | null;
+    } | null;
+    return row?.layout || null;
+  }
+
+  /** Persist the 2D canvas layout (JSON string). */
+  saveLayout(id: string, layout: string) {
+    this.db.query("UPDATE karya SET layout = ? WHERE id = ?").run(layout, id);
+  }
+
   /** Delete karya. */
   delete(id: string) {
     this.db.query("DELETE FROM karya WHERE id = ?").run(id);

@@ -4,20 +4,26 @@ import { unlinkSync } from "fs";
 export const MAX_IMAGE_SIZE = 20 * 1024 * 1024; // 20MB
 // Request body cap: file limit + headroom for multipart boundaries/fields.
 export const MAX_UPLOAD_BODY = MAX_IMAGE_SIZE + 1024 * 1024;
-const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+const IMAGE_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+};
 const UPLOAD_DIR = "uploads"; // must stay in sync with serveStatic /uploads/* in app.ts
 
-/** Validate an uploaded image file. */
+/** Validate an uploaded image file. Extension comes from the MIME type, not the filename. */
 export function saveImage(
   file: File
 ): { ok: true; path: string } | { ok: false; error: string } {
-  if (!IMAGE_TYPES.includes(file.type)) {
-    return { ok: false, error: "Only image files are allowed (JPG, PNG, GIF, WEBP)." };
+  const ext = IMAGE_TYPES[file.type];
+  if (!ext) {
+    return { ok: false, error: "Only image files are allowed (JPG, PNG, GIF, WEBP, SVG)." };
   }
   if (file.size > MAX_IMAGE_SIZE) {
     return { ok: false, error: "Image size limit is 20MB." };
   }
-  const ext = (file.name.split(".").pop() ?? "bin").toLowerCase();
   return { ok: true, path: `${UPLOAD_DIR}/${randomUUID()}.${ext}` };
 }
 

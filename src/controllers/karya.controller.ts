@@ -10,6 +10,7 @@ import { UserModel } from "../models/user.model";
 import { view, redirect, flashSuccess, flashError, type AppEnv } from "../view";
 import { partsByCategory, latestParts } from "../composition";
 import { saveImage, MAX_UPLOAD_BODY } from "../uploads";
+import { parseLayout } from "../layout";
 import { KATEGORI_LIST, normalizeKategori } from "./page.controller";
 
 export const PART_KATEGORI = ["head", "body", "background"];
@@ -174,11 +175,23 @@ export function karyaAdminController(db: Db) {
       return redirect(c, `/studio/karya/${item.id}/3d`);
     }
     const parts = karya.parts(item.id);
+    const layout = parseLayout(karya.getLayout(item.id));
     return view(c, "studio/karya/show", {
       karya: item,
       byCategory: partsByCategory(parts),
       kategoriList: PART_KATEGORI,
       workKategoriList: KATEGORI_LIST,
+      layout,
+      // Safe JSON for the editor bootstrap (escaping `<` prevents </script> breakout).
+      layoutData: JSON.stringify({
+        layout,
+        parts: Object.fromEntries(
+          parts.map((p) => [
+            p.id,
+            "/uploads/" + String(p.media_path).replace(/^uploads\//, ""),
+          ])
+        ),
+      }).replace(/</g, "\\u003c"),
     });
   });
 
@@ -355,6 +368,39 @@ export function karyaAdminController(db: Db) {
     return redirect(c, `/studio/karya/${id}`);
   });
 
+  // POST /studio/karya/:id/layout — save the 2D canvas config (Fabric.js → JSON)
+  app.post(
+    "/karya/:id/layout",
+    requireAuth(db),
+    bodyLimit({
+      maxSize: 256 * 1024,
+      onError: (c) => {
+        flashError(c, "Layout is too large.");
+        return redirect(c, `/studio/karya/${c.req.param("id")!}`);
+      },
+    }),
+    async (c) => {
+      const id = c.req.param("id")!;
+      const item = karya.findById(id);
+      if (!item || !isOwner(item, c.get("userId") as string)) {
+        flashError(c, "Work not found.");
+        return redirect(c, "/studio/publications");
+      }
+      const body = await c.req.parseBody();
+      const layout = parseLayout(body.layout);
+      if (!layout) {
+        flashError(c, "Layout is invalid or too large.");
+        return redirect(c, `/studio/karya/${id}`);
+      }
+      // Only keep objects pointing at this work's existing parts.
+      const valid = new Set(karya.parts(id).map((p) => p.id));
+      layout.objects = layout.objects.filter((o) => valid.has(o.part_id));
+      karya.saveLayout(id, JSON.stringify(layout));
+      flashSuccess(c, "Layout saved.");
+      return redirect(c, `/studio/karya/${id}`);
+    }
+  );
+
   // POST /studio/karya/:id/parts/:pid/delete — remove one part
   app.post("/karya/:id/parts/:pid/delete", requireAuth(db), (c) => {
     const id = c.req.param("id")!;
@@ -463,6 +509,13 @@ export function karyaPublicController(db: Db) {
       byCategory: partsByCategory(parts),
       kategoriList: PART_KATEGORI,
       comments: comments.byKarya(item.id),
+      layout: parseLayout(karya.getLayout(item.id)),
+      partSrc: Object.fromEntries(
+        parts.map((p) => [
+          p.id,
+          "/uploads/" + String(p.media_path).replace(/^uploads\//, ""),
+        ])
+      ),
     });
   });
 

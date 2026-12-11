@@ -61,6 +61,29 @@
           i.src = src;
         });
 
+      // Saved-layout works: draw each positioned image from its stored transform.
+      if (compose.getAttribute("data-layout") === "1") {
+        for (const el of Array.from(compose.querySelectorAll("img"))) {
+          const img = await load(el);
+          if (!img) continue;
+          const x = parseFloat(el.dataset.x) || 0;
+          const y = parseFloat(el.dataset.y) || 0;
+          const w = parseFloat(el.dataset.w) || 0;
+          const h = parseFloat(el.dataset.h) || 0;
+          const a = ((parseFloat(el.dataset.angle) || 0) * Math.PI) / 180;
+          ctx.save();
+          ctx.translate(x * W, y * H);
+          ctx.rotate(a);
+          ctx.drawImage(img, (-w * W) / 2, (-h * H) / 2, w * W, h * H);
+          ctx.restore();
+        }
+        const link = document.createElement("a");
+        link.download = "cosign-composition.png";
+        link.href = canvas.toDataURL("image/png");
+        link.click();
+        return;
+      }
+
       const [bg, body, head] = await Promise.all([
         load(layers.background),
         load(layers.body),
