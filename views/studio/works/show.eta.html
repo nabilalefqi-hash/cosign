@@ -134,7 +134,8 @@
 </div>
 
 <script>
-// Studio preview: click a tray variant to swap it into the live preview (client-side only).
+// Studio preview: click a tray image to swap it into the live preview, and
+// show a newly chosen file immediately before the upload is submitted.
 (function () {
   const compose = document.getElementById("compose");
   if (!compose) return;
@@ -146,6 +147,73 @@
       const src = btn.getAttribute("data-src");
       if (!layer || !src) return;
       layer.src = src;
+      layer.classList.remove("hidden");
+    });
+  });
+
+  // Presets match CATEGORY_PRESETS on the server (percentages).
+  const presets = {
+    background: { width: 100, slotY: 50, ay: 50, z: 0 },
+    body: { width: 60, slotY: 100, ay: 100, z: 20 },
+    head: { width: 40, slotY: 0, ay: 0, z: 30 },
+  };
+  const canvasW = Number(compose.dataset.canvasW) || 900;
+  const canvasH = Number(compose.dataset.canvasH) || 1200;
+  const originals = {};
+  const created = {};
+  const urls = {};
+  compose.querySelectorAll("img[data-layer]").forEach(function (el) {
+    originals[el.dataset.layer] = el.getAttribute("src");
+  });
+
+  function placeLayer(layer, category) {
+    const p = presets[category];
+    if (!p) return;
+    const aspect = layer.naturalWidth && layer.naturalHeight
+      ? layer.naturalHeight / layer.naturalWidth
+      : canvasH / canvasW;
+    const height = p.width * aspect * (canvasW / canvasH);
+    layer.style.width = p.width + "%";
+    layer.style.height = Math.round(height * 1000) / 1000 + "%";
+    layer.style.left = 50 - p.width / 2 + "%";
+    layer.style.top = p.slotY - (p.ay / 100) * height + "%";
+    layer.style.zIndex = String(p.z);
+  }
+
+  document.querySelectorAll('#parts-upload-form input[type="file"][name^="media_"]').forEach(function (input) {
+    input.addEventListener("change", function () {
+      const category = input.name.slice("media_".length);
+      const file = input.files && input.files[0];
+      let layer = compose.querySelector('[data-layer="' + category + '"]');
+      if (!file) {
+        if (urls[category]) {
+          URL.revokeObjectURL(urls[category]);
+          delete urls[category];
+        }
+        if (layer) {
+          if (created[category]) {
+            layer.remove();
+            delete created[category];
+          } else if (originals[category]) {
+            layer.src = originals[category];
+          }
+        }
+        return;
+      }
+      if (!layer) {
+        layer = document.createElement("img");
+        layer.dataset.layer = category;
+        layer.dataset.slot = category;
+        layer.alt = category;
+        layer.className = "absolute object-contain";
+        compose.appendChild(layer);
+        created[category] = true;
+        placeLayer(layer, category);
+        layer.addEventListener("load", function () { placeLayer(layer, category); }, { once: true });
+      }
+      if (urls[category]) URL.revokeObjectURL(urls[category]);
+      urls[category] = URL.createObjectURL(file);
+      layer.src = urls[category];
       layer.classList.remove("hidden");
     });
   });
