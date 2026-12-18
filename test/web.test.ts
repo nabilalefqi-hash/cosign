@@ -382,7 +382,7 @@ describe("Web — work (auth)", () => {
     expect(manageHtml).toContain("Head");
     expect(manageHtml).toContain("Body");
     expect(manageHtml).toContain("Background");
-    expect(manageHtml).toContain('name="category" value="head"');
+    expect(manageHtml).toContain('name="media_head"');
 
     // Upload parts (one per category)
     for (const kat of ["head", "body", "background"]) {
@@ -440,6 +440,60 @@ describe("Web — work (auth)", () => {
 
     const myWorks = await (await app.request("/studio/works", { headers: { cookie } })).text();
     expect(myWorks).toContain("You haven't created any work yet");
+  });
+
+  test("combined 2D upload: 3 single-file sections, one upload button, one image per section", async () => {
+    const { app, driver } = await createAppWithDb();
+    const cookie = await registerUser(app);
+
+    const create = await app.request("/studio/works", {
+      method: "POST",
+      headers: { cookie, ...formPostHeaders },
+      body: new URLSearchParams({ title: "Combined", description: "", category: "design" }).toString(),
+    });
+    const workId = create.headers.get("location")!.split("/").pop()!;
+
+    const manage = await (await app.request(`/studio/works/${workId}`, { headers: { cookie } })).text();
+    for (const category of ["head", "body", "background"]) {
+      expect(manage).toContain(`name="media_${category}"`);
+    }
+    expect(manage.match(/name="media_(head|body|background)"/g)?.length).toBe(3);
+    expect(manage).not.toContain('name="media"');
+    expect(manage.match(/bx-upload/g)?.length).toBe(1);
+    expect(manage.match(/action="\/studio\/works\/[0-9a-f-]+\/parts"/g)?.length).toBe(1);
+
+    const form = new FormData();
+    form.append("media_head", new File(["fakepng"], "head.png", { type: "image/png" }));
+    form.append("media_body", new File(["fakepng"], "body.png", { type: "image/png" }));
+    form.append("media_background", new File(["fakepng"], "bg.png", { type: "image/png" }));
+    const up = await app.request(`/studio/works/${workId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: form,
+    });
+    expect(up.status).toBe(302);
+    expect(up.headers.get("location")).toBe(`/studio/works/${workId}`);
+
+    type Row = { category: string };
+    let rows = (await driver.all("SELECT category FROM work_parts WHERE work_id = ?", [workId])) as unknown as Row[];
+    expect(rows.map((r) => r.category).sort()).toEqual(["background", "body", "head"]);
+
+    // Re-uploading one section replaces its image instead of adding a second.
+    const replace = new FormData();
+    replace.append("media_head", new File(["fakepng2"], "head2.png", { type: "image/png" }));
+    await app.request(`/studio/works/${workId}/parts`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+      body: replace,
+    });
+    rows = (await driver.all("SELECT category FROM work_parts WHERE work_id = ?", [workId])) as unknown as Row[];
+    expect(rows.length).toBe(3);
+    expect(rows.filter((r) => r.category === "head").length).toBe(1);
+
+    await app.request(`/studio/works/${workId}/delete`, {
+      method: "POST",
+      headers: { cookie, ...formHeaders },
+    });
   });
 
   test("upload non-image part → flash error, no save", async () => {
@@ -542,7 +596,7 @@ describe("Web — work (auth)", () => {
     expect(res.headers.get("location")).toBe("/studio/works");
 
     const check = await app.request(`/studio/works/${workId}`, { headers: { cookie: cookie1 } });
-    expect(await check.text()).toContain('name="category" value="head"');
+    expect(await check.text()).toContain('name="media_head"');
 
     // Cleanup: owner1 deletes the work (removes the part file too)
     await app.request(`/studio/works/${workId}/delete`, {

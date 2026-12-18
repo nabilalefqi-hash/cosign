@@ -48,49 +48,52 @@
 
   <!-- Trays -->
   <div class="space-y-4 min-w-0">
-    <% const labels = { head: "Head", body: "Body", background: "Background" }; %>
-    <% const icons = { head: "bx-smile", body: "bx-body", background: "bx-image" }; %>
-    <% it.categoryList.forEach(function (kat) { %>
-      <% const parts = it.byCategory[kat] || []; %>
-      <section class="bg-white border border-slate-200 rounded-2xl p-4">
-        <div class="flex items-center justify-between mb-1">
-          <h2 class="font-bold text-studio-navy flex items-center gap-1.5">
-            <i class="bx <%= icons[kat] %> text-lg text-studio-gold-deep"></i> <%= labels[kat] %>
-          </h2>
-          <span class="text-xs font-semibold <%= parts.length > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500' %> px-2 py-0.5 rounded-full">
-            <%= parts.length %> variant<%= parts.length === 1 ? "" : "s" %>
-          </span>
-        </div>
-        <form method="post" action="/studio/works/<%= it.work.id %>/parts" enctype="multipart/form-data"
-          class="flex flex-wrap items-center gap-2 mt-2">
-          <input type="hidden" name="category" value="<%= kat %>" />
-          <input type="file" name="media" accept="image/jpeg,image/png,image/gif,image/webp" required
-            class="min-w-0 flex-1 text-xs border border-slate-300 rounded-xl px-2 py-1.5 file:mr-2 file:border-0 file:bg-studio-navy file:text-white file:text-xs file:font-semibold file:px-3 file:py-1.5 file:rounded-lg" />
-          <button type="submit" class="bg-studio-gold text-studio-navy px-3 py-1.5 rounded-xl text-xs font-extrabold hover:bg-studio-gold-deep hover:text-white shrink-0">
-            <i class="bx bx-upload"></i> Upload
-          </button>
-        </form>
-        <% if (parts.length === 0) { %>
-          <p class="text-xs text-slate-400 mt-3 flex items-center gap-1"><i class="bx bx-info-circle"></i> No <%= labels[kat].toLowerCase() %> images yet.</p>
-        <% } else { %>
-          <div class="grid grid-cols-4 gap-2 mt-3">
-            <% parts.forEach(function (p) { %>
-              <div class="relative group">
-                <button type="button" class="preview-pick block w-full" data-category="<%= kat %>" data-src="<%= up(p.media_path) %>" title="Preview in composition">
-                  <img src="<%= up(p.media_path) %>" alt="" loading="lazy"
-                    class="w-full aspect-[3/4] object-cover rounded-xl border border-slate-200 hover:border-studio-gold" />
-                </button>
-                <form method="post" action="/studio/works/<%= it.work.id %>/parts/<%= p.id %>/delete"
-                  class="absolute -top-2 -right-2" data-confirm="Delete this part?">
-                  <button type="submit" title="Delete part"
-                    class="bg-rose-600 text-white rounded-full w-6 h-6 text-xs leading-none shadow hover:bg-rose-700">×</button>
-                </form>
-              </div>
-            <% }) %>
+    <form id="parts-upload-form" method="post" action="/studio/works/<%= it.work.id %>/parts" enctype="multipart/form-data" class="space-y-4">
+      <% const labels = { head: "Head", body: "Body", background: "Background" }; %>
+      <% const icons = { head: "bx-smile", body: "bx-body", background: "bx-image" }; %>
+      <% const currentByCategory = {}; %>
+      <% it.categoryList.forEach(function (kat) { %>
+        <% const parts = it.byCategory[kat] || []; %>
+        <% const current = parts.find(function (p) { return p.is_default === 1; }) || parts[0] || null; %>
+        <% currentByCategory[kat] = current; %>
+        <section class="bg-white border border-slate-200 rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-1">
+            <h2 class="font-bold text-studio-navy flex items-center gap-1.5">
+              <i class="bx <%= icons[kat] %> text-lg text-studio-gold-deep"></i> <%= labels[kat] %>
+            </h2>
+            <span class="text-xs font-semibold <%= current ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500' %> px-2 py-0.5 rounded-full">
+              <%= current ? "1 image" : "Empty" %>
+            </span>
           </div>
-        <% } %>
-      </section>
-    <% }) %>
+          <input type="file" name="media_<%= kat %>" accept="image/jpeg,image/png,image/gif,image/webp"
+            class="w-full min-w-0 text-xs border border-slate-300 rounded-xl px-2 py-1.5 mt-2 file:mr-2 file:border-0 file:bg-studio-navy file:text-white file:text-xs file:font-semibold file:px-3 file:py-1.5 file:rounded-lg" />
+          <% if (!current) { %>
+            <p class="text-xs text-slate-400 mt-3 flex items-center gap-1"><i class="bx bx-info-circle"></i> No <%= labels[kat].toLowerCase() %> images yet.</p>
+          <% } else { %>
+            <div class="relative mt-3 w-24">
+              <button type="button" class="preview-pick block w-full" data-category="<%= kat %>" data-src="<%= up(current.media_path) %>" title="Preview in composition">
+                <img src="<%= up(current.media_path) %>" alt="" loading="lazy"
+                  class="w-full aspect-[3/4] object-cover rounded-xl border border-slate-200 hover:border-studio-gold" />
+              </button>
+              <button type="submit" form="delete-part-<%= current.id %>" title="Delete part"
+                class="absolute -top-2 -right-2 bg-rose-600 text-white rounded-full w-6 h-6 text-xs leading-none shadow hover:bg-rose-700">×</button>
+            </div>
+          <% } %>
+        </section>
+      <% }) %>
+
+      <div class="bg-white border border-slate-200 rounded-2xl p-4">
+        <p class="text-xs text-slate-500 mb-3">Choose one image per section, then upload all selected images at once.</p>
+        <button type="submit" class="w-full bg-studio-gold text-studio-navy px-3 py-2 rounded-xl text-sm font-extrabold hover:bg-studio-gold-deep hover:text-white">
+          <i class="bx bx-upload"></i> Upload
+        </button>
+      </div>
+    </form>
+
+    <% it.categoryList.forEach(function (kat) { const current = currentByCategory[kat]; if (current) { %>
+      <form id="delete-part-<%= current.id %>" method="post" action="/studio/works/<%= it.work.id %>/parts/<%= current.id %>/delete"
+        data-confirm="Delete this part?"></form>
+    <% } }) %>
 
     <!-- Edit details -->
     <details class="bg-white border border-slate-200 rounded-2xl p-4">

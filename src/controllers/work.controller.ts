@@ -1550,58 +1550,97 @@ export function workAdminController(db: Db) {
       return redirect(c, "/studio/works");
     }
     const body = await c.req.parseBody();
-    const category = normalizePart(body.category);
-    const file = body.media;
 
-    if (!category) {
-      flashError(c, "Invalid part category.");
-      return redirect(c, `/studio/works/${id}`);
+    // Manage page posts one optional `media_<category>` per section behind a
+    // single Upload button; old forms still post `category` + `media`.
+    const uploads: { category: string; file: File }[] = [];
+    if (typeof body.category !== "undefined") {
+      const category = normalizePart(body.category);
+      const file = body.media;
+      if (!category) {
+        flashError(c, "Invalid part category.");
+        return redirect(c, `/studio/works/${id}`);
+      }
+      if (!(file instanceof File)) {
+        flashError(c, "Choose an image file to upload.");
+        return redirect(c, `/studio/works/${id}`);
+      }
+      uploads.push({ category, file });
+    } else {
+      for (const category of PART_CATEGORY) {
+        const file = body[`media_${category}`];
+        if (file instanceof File && file.size > 0) {
+          uploads.push({ category, file });
+        }
+      }
+      if (uploads.length === 0) {
+        flashError(c, "Choose at least one image to upload.");
+        return redirect(c, `/studio/works/${id}`);
+      }
     }
-    if (!(file instanceof File)) {
-      flashError(c, "Choose an image file to upload.");
-      return redirect(c, `/studio/works/${id}`);
+
+    // Validate every selected file before writing anything.
+    const pending: { category: string; file: File; path: string }[] = [];
+    for (const upload of uploads) {
+      const saved = saveImage(upload.file);
+      if (!saved.ok) {
+        flashError(c, saved.error);
+        return redirect(c, `/studio/works/${id}`);
+      }
+      pending.push({ ...upload, path: saved.path });
     }
-    const saved = saveImage(file);
-    if (!saved.ok) {
-      flashError(c, saved.error);
-      return redirect(c, `/studio/works/${id}`);
+
+    // Store all files first; roll back new files if one write fails.
+    const written: string[] = [];
+    for (const item of pending) {
+      await putUploadFile(item.path, item.file);
+      if (!(await uploadExists(item.path))) {
+        for (const path of written) await removeUpload(path);
+        await removeUpload(item.path);
+        flashError(c, "Failed to save the image on the server.");
+        return redirect(c, `/studio/works/${id}`);
+      }
+      written.push(item.path);
     }
-    const size = await readImageSize(file);
-    await putUploadFile(saved.path, file);
-    if (!(await uploadExists(saved.path))) {
-      flashError(c, "Failed to save the image on the server.");
-      return redirect(c, `/studio/works/${id}`);
+
+    // One image per section: a new upload replaces that category's old image.
+    for (const item of pending) {
+      const preset = CATEGORY_PRESETS[item.category]!;
+      const existingSlot = await work.findSlotByKey(id, item.category);
+      const slot =
+        existingSlot ?? {
+          id: await work.addSlot({
+            workId: id,
+            slotKey: item.category,
+            label: preset.label,
+            zIndex: preset.z,
+            swappable: 1,
+            anchorX: preset.slotAnchor[0],
+            anchorY: preset.slotAnchor[1],
+          }),
+        };
+      const oldParts = (await work.parts(id)).filter((part) => part.category === item.category);
+      for (const old of oldParts) {
+        await work.deletePart(old.id);
+        await removeUpload(old.media_path);
+      }
+      const size = await readImageSize(item.file);
+      const hasDefault = (await work.partsBySlot(slot.id)).some((p) => p.is_default === 1);
+      await work.addPart({
+        workId: id,
+        category: item.category,
+        mediaPath: item.path,
+        mediaType: item.file.type,
+        slotId: slot.id,
+        anchorX: fraction(body.anchor_x, preset.partAnchor[0]),
+        anchorY: fraction(body.anchor_y, preset.partAnchor[1]),
+        widthRatio: optionalRatio(body.width_ratio) ?? preset.widthRatio,
+        naturalW: size?.width ?? null,
+        naturalH: size?.height ?? null,
+        isDefault: !hasDefault,
+      });
     }
-    // Legacy upload: map the category onto a slot, creating it on first use.
-    const preset = CATEGORY_PRESETS[category]!;
-    const existingSlot = await work.findSlotByKey(id, category);
-    const slot =
-      existingSlot ?? {
-        id: await work.addSlot({
-          workId: id,
-          slotKey: category,
-          label: preset.label,
-          zIndex: preset.z,
-          swappable: 1,
-          anchorX: preset.slotAnchor[0],
-          anchorY: preset.slotAnchor[1],
-        }),
-      };
-    const hasDefault = (await work.partsBySlot(slot.id)).some((p) => p.is_default === 1);
-    await work.addPart({
-      workId: id,
-      category,
-      mediaPath: saved.path,
-      mediaType: file.type,
-      slotId: slot.id,
-      anchorX: fraction(body.anchor_x, preset.partAnchor[0]),
-      anchorY: fraction(body.anchor_y, preset.partAnchor[1]),
-      widthRatio: optionalRatio(body.width_ratio) ?? preset.widthRatio,
-      naturalW: size?.width ?? null,
-      naturalH: size?.height ?? null,
-      isDefault: !hasDefault,
-    });
-    flashSuccess(c, "Part added.");
+    flashSuccess(c, pending.length === 1 ? "Part added." : "Parts added.");
     return redirect(c, `/studio/works/${id}`);
   });
 

@@ -485,7 +485,7 @@ describe("customizer markup", () => {
     expect(html).toContain("width: 40%");
 
     const manage = await (await app.request(`/studio/works/${workId}`, { headers: { cookie } })).text();
-    expect(manage).toContain('name="category" value="head"');
+    expect(manage).toContain('name="media_head"');
     expect(manage).toContain(`/studio/works/${workId}/slots`);
 
     await app.request(`/studio/works/${workId}/delete`, {
