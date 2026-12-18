@@ -442,7 +442,7 @@ describe("Web — work (auth)", () => {
     expect(myWorks).toContain("You haven't created any work yet");
   });
 
-  test("combined 2D upload: 3 single-file sections, one upload button, one image per section", async () => {
+  test("combined 2D upload: multi-file sections, one upload button, variants per section", async () => {
     const { app, driver } = await createAppWithDb();
     const cookie = await registerUser(app);
 
@@ -455,7 +455,7 @@ describe("Web — work (auth)", () => {
 
     const manage = await (await app.request(`/studio/works/${workId}`, { headers: { cookie } })).text();
     for (const category of ["head", "body", "background"]) {
-      expect(manage).toContain(`name="media_${category}"`);
+      expect(manage).toContain(`name="media_${category}" multiple`);
     }
     expect(manage.match(/name="media_(head|body|background)"/g)?.length).toBe(3);
     expect(manage).not.toContain('name="media"');
@@ -464,6 +464,7 @@ describe("Web — work (auth)", () => {
 
     const form = new FormData();
     form.append("media_head", new File(["fakepng"], "head.png", { type: "image/png" }));
+    form.append("media_head", new File(["fakepng"], "head2.png", { type: "image/png" }));
     form.append("media_body", new File(["fakepng"], "body.png", { type: "image/png" }));
     form.append("media_background", new File(["fakepng"], "bg.png", { type: "image/png" }));
     const up = await app.request(`/studio/works/${workId}/parts`, {
@@ -476,19 +477,21 @@ describe("Web — work (auth)", () => {
 
     type Row = { category: string };
     let rows = (await driver.all("SELECT category FROM work_parts WHERE work_id = ?", [workId])) as unknown as Row[];
-    expect(rows.map((r) => r.category).sort()).toEqual(["background", "body", "head"]);
+    expect(rows.filter((r) => r.category === "head").length).toBe(2);
+    expect(rows.filter((r) => r.category === "body").length).toBe(1);
+    expect(rows.filter((r) => r.category === "background").length).toBe(1);
 
-    // Re-uploading one section replaces its image instead of adding a second.
-    const replace = new FormData();
-    replace.append("media_head", new File(["fakepng2"], "head2.png", { type: "image/png" }));
+    // Another upload in one section adds another variant.
+    const again = new FormData();
+    again.append("media_head", new File(["fakepng3"], "head3.png", { type: "image/png" }));
     await app.request(`/studio/works/${workId}/parts`, {
       method: "POST",
       headers: { cookie, ...formHeaders },
-      body: replace,
+      body: again,
     });
     rows = (await driver.all("SELECT category FROM work_parts WHERE work_id = ?", [workId])) as unknown as Row[];
-    expect(rows.length).toBe(3);
-    expect(rows.filter((r) => r.category === "head").length).toBe(1);
+    expect(rows.length).toBe(5);
+    expect(rows.filter((r) => r.category === "head").length).toBe(3);
 
     await app.request(`/studio/works/${workId}/delete`, {
       method: "POST",

@@ -1549,27 +1549,31 @@ export function workAdminController(db: Db) {
       flashError(c, "Work not found.");
       return redirect(c, "/studio/works");
     }
-    const body = await c.req.parseBody();
+    const body = await c.req.parseBody({ all: true });
+    const filesOf = (raw: unknown): File[] =>
+      (Array.isArray(raw) ? raw : [raw]).filter(
+        (f): f is File => f instanceof File && f.size > 0
+      );
 
-    // Manage page posts one optional `media_<category>` per section behind a
+    // Manage page posts optional `media_<category>` files per section behind a
     // single Upload button; old forms still post `category` + `media`.
     const uploads: { category: string; file: File }[] = [];
     if (typeof body.category !== "undefined") {
-      const category = normalizePart(body.category);
-      const file = body.media;
+      const categoryRaw = Array.isArray(body.category) ? body.category[0] : body.category;
+      const category = normalizePart(categoryRaw);
+      const files = filesOf(body.media);
       if (!category) {
         flashError(c, "Invalid part category.");
         return redirect(c, `/studio/works/${id}`);
       }
-      if (!(file instanceof File)) {
+      if (files.length === 0) {
         flashError(c, "Choose an image file to upload.");
         return redirect(c, `/studio/works/${id}`);
       }
-      uploads.push({ category, file });
+      for (const file of files) uploads.push({ category, file });
     } else {
       for (const category of PART_CATEGORY) {
-        const file = body[`media_${category}`];
-        if (file instanceof File && file.size > 0) {
+        for (const file of filesOf(body[`media_${category}`])) {
           uploads.push({ category, file });
         }
       }
@@ -1590,6 +1594,19 @@ export function workAdminController(db: Db) {
       pending.push({ ...upload, path: saved.path });
     }
 
+    const existingParts = await work.parts(id);
+    const requested = new Map<string, number>();
+    for (const item of pending) {
+      requested.set(item.category, (requested.get(item.category) ?? 0) + 1);
+    }
+    for (const [category, count] of requested) {
+      const existing = existingParts.filter((p) => p.category === category).length;
+      if (existing + count > MAX_VARIANTS) {
+        flashError(c, `This section is full (max ${MAX_VARIANTS} images).`);
+        return redirect(c, `/studio/works/${id}`);
+      }
+    }
+
     // Store all files first; roll back new files if one write fails.
     const written: string[] = [];
     for (const item of pending) {
@@ -1603,7 +1620,7 @@ export function workAdminController(db: Db) {
       written.push(item.path);
     }
 
-    // One image per section: a new upload replaces that category's old image.
+    // Each selected file becomes a variant of its category slot.
     for (const item of pending) {
       const preset = CATEGORY_PRESETS[item.category]!;
       const existingSlot = await work.findSlotByKey(id, item.category);
@@ -1619,11 +1636,6 @@ export function workAdminController(db: Db) {
             anchorY: preset.slotAnchor[1],
           }),
         };
-      const oldParts = (await work.parts(id)).filter((part) => part.category === item.category);
-      for (const old of oldParts) {
-        await work.deletePart(old.id);
-        await removeUpload(old.media_path);
-      }
       const size = await readImageSize(item.file);
       const hasDefault = (await work.partsBySlot(slot.id)).some((p) => p.is_default === 1);
       await work.addPart({
